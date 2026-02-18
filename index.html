@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Job Notification Tracker — KodNest</title>
+  <link rel="stylesheet" href="kodnest-design-system.css">
+</head>
+<body>
+  <nav class="kn-nav">
+    <a href="#/" class="kn-nav__brand">Job Notification Tracker</a>
+    <button class="kn-nav__toggle" type="button" aria-label="Toggle menu" aria-expanded="false">☰</button>
+    <ul class="kn-nav__links" id="nav-links">
+      <li><a href="#/dashboard" class="kn-nav__link" data-route="dashboard">Dashboard</a></li>
+      <li><a href="#/saved" class="kn-nav__link" data-route="saved">Saved</a></li>
+      <li><a href="#/digest" class="kn-nav__link" data-route="digest">Digest</a></li>
+      <li><a href="#/settings" class="kn-nav__link" data-route="settings">Settings</a></li>
+      <li><a href="#/jt/proof" class="kn-nav__link" data-route="jt/proof">Proof</a></li>
+      <li><a href="#/jt/07-test" class="kn-nav__link" data-route="jt/07-test">Test</a></li>
+      <li><a href="#/jt/08-ship" class="kn-nav__link kn-nav__link--ship" data-route="jt/08-ship">Ship</a></li>
+    </ul>
+  </nav>
+
+  <main id="app" class="kn-app"></main>
+
+  <div class="kn-toast" id="toast" aria-live="polite"></div>
+
+  <div class="kn-modal-overlay" id="job-modal" aria-hidden="true">
+    <div class="kn-modal">
+      <h2 class="kn-modal__title" id="modal-title"></h2>
+      <p class="kn-modal__company" id="modal-company"></p>
+      <p class="kn-modal__meta" id="modal-meta"></p>
+      <p class="kn-modal__salary" id="modal-salary"></p>
+      <p class="kn-modal__description" id="modal-description"></p>
+      <div class="kn-modal__skills" id="modal-skills"></div>
+      <button class="kn-btn-secondary kn-modal__close" id="modal-close">Close</button>
+    </div>
+  </div>
+
+  <script src="jobs-data.js"></script>
+  <script>
+    const SAVED_KEYS = 'jobTracker_savedIds';
+    const PREF_KEYS = 'jobTrackerPreferences';
+    const STATUS_KEYS = 'jobTrackerStatus';
+    const STATUS_UPDATES_KEYS = 'jobTrackerStatusUpdates';
+    const TEST_CHECKLIST_KEYS = 'jobTrackerTestChecklist';
+    const PROOF_ARTIFACTS_KEYS = 'jobTrackerProofArtifacts';
+
+    const STATUS_OPTIONS = ['Not Applied', 'Applied', 'Rejected', 'Selected'];
+
+    const PROOF_STEPS = [
+      'Design System',
+      'Route Skeleton',
+      'App Skeleton',
+      'Job Data & Rendering',
+      'Match Scoring',
+      'Digest Engine',
+      'Status Tracking',
+      'Test Checklist'
+    ];
+
+    const TEST_CHECKLIST_ITEMS = [
+      { id: 'prefs-persist', label: 'Preferences persist after refresh', tip: 'Save preferences in Settings, refresh page, confirm values are still there.' },
+      { id: 'match-score', label: 'Match score calculates correctly', tip: 'Set role keywords in Settings, check Dashboard shows Match badges with scores.' },
+      { id: 'show-matches', label: '"Show only matches" toggle works', tip: 'Enable "Show only jobs above my threshold" on Dashboard, verify list filters.' },
+      { id: 'save-persist', label: 'Save job persists after refresh', tip: 'Save a job on Dashboard, refresh, check it appears in Saved.' },
+      { id: 'apply-new-tab', label: 'Apply opens in new tab', tip: 'Click Apply on a job card, verify it opens in a new tab.' },
+      { id: 'status-persist', label: 'Status update persists after refresh', tip: 'Change job status to Applied, refresh, confirm it stays Applied.' },
+      { id: 'status-filter', label: 'Status filter works correctly', tip: 'Filter by Applied/Rejected/Selected on Dashboard, verify correct jobs show.' },
+      { id: 'digest-top10', label: 'Digest generates top 10 by score', tip: 'Generate digest, confirm 10 jobs listed by match score.' },
+      { id: 'digest-persist', label: 'Digest persists for the day', tip: 'Generate digest, refresh, confirm digest content is still there.' },
+      { id: 'no-console-errors', label: 'No console errors on main pages', tip: 'Open DevTools Console, visit Dashboard, Saved, Digest, Settings; check for errors.' }
+    ];
+
+    function getJobStatuses() {
+      try {
+        const val = localStorage.getItem(STATUS_KEYS);
+        return val ? JSON.parse(val) : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function getJobStatus(jobId) {
+      const statuses = getJobStatuses();
+      return statuses[jobId] || 'Not Applied';
+    }
+
+    function setJobStatus(jobId, status, job) {
+      const statuses = getJobStatuses();
+      statuses[jobId] = status;
+      localStorage.setItem(STATUS_KEYS, JSON.stringify(statuses));
+      if (status !== 'Not Applied' && job) {
+        recordStatusUpdate(job, status);
+      }
+    }
+
+    function recordStatusUpdate(job, status) {
+      try {
+        const val = localStorage.getItem(STATUS_UPDATES_KEYS);
+        const updates = val ? JSON.parse(val) : [];
+        updates.unshift({
+          jobId: job.id,
+          title: job.title,
+          company: job.company,
+          status,
+          date: new Date().toISOString()
+        });
+        localStorage.setItem(STATUS_UPDATES_KEYS, JSON.stringify(updates.slice(0, 20)));
+      } catch {}
+    }
+
+    function getStatusUpdates() {
+      try {
+        const val = localStorage.getItem(STATUS_UPDATES_KEYS);
+        return val ? JSON.parse(val) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function showToast(message) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = message;
+      el.classList.add('kn-toast--visible');
+      setTimeout(() => el.classList.remove('kn-toast--visible'), 2500);
+    }
+
+    function getTestChecklist() {
+      try {
+        const val = localStorage.getItem(TEST_CHECKLIST_KEYS);
+        return val ? JSON.parse(val) : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function setTestChecklistItem(id, checked) {
+      const state = getTestChecklist();
+      state[id] = !!checked;
+      localStorage.setItem(TEST_CHECKLIST_KEYS, JSON.stringify(state));
+    }
+
+    function getTestChecklistPassedCount() {
+      const state = getTestChecklist();
+      return TEST_CHECKLIST_ITEMS.filter(item => state[item.id]).length;
+    }
+
+    function allTestsPassed() {
+      return getTestChecklistPassedCount() === TEST_CHECKLIST_ITEMS.length;
+    }
+
+    function resetTestChecklist() {
+      localStorage.setItem(TEST_CHECKLIST_KEYS, JSON.stringify({}));
+    }
+
+    function getProofArtifacts() {
+      try {
+        const val = localStorage.getItem(PROOF_ARTIFACTS_KEYS);
+        return val ? JSON.parse(val) : { lovable: '', github: '', deployed: '' };
+      } catch {
+        return { lovable: '', github: '', deployed: '' };
+      }
+    }
+
+    function setProofArtifact(key, value) {
+      const artifacts = getProofArtifacts();
+      artifacts[key] = value || '';
+      localStorage.setItem(PROOF_ARTIFACTS_KEYS, JSON.stringify(artifacts));
+    }
+
+    function isValidUrl(str) {
+      if (!str || typeof str !== 'string') return false;
+      const trimmed = str.trim();
+      if (!trimmed) return false;
+      try {
+        const u = new URL(trimmed);
+        return u.protocol === 'http:' || u.protocol === 'https:';
+      } catch {
+        return false;
+      }
+    }
+
+    function allArtifactsProvided() {
+      const a = getProofArtifacts();
+      return isValidUrl(a.lovable) && isValidUrl(a.github) && isValidUrl(a.deployed);
+    }
+
+    function getProjectStatus() {
+      const testsOk = allTestsPassed();
+      const artifactsOk = allArtifactsProvided();
+      if (testsOk && artifactsOk) return 'Shipped';
+      if (testsOk || artifactsOk || Object.values(getProofArtifacts()).some(Boolean)) return 'In Progress';
+      return 'Not Started';
+    }
+
+    const DEFAULT_PREFERENCES = {
+      roleKeywords: '',
+      preferredLocations: [],
+      preferredMode: [],
+      experienceLevel: '',
+      skills: '',
+      minMatchScore: 40
+    };
+
+    function getPreferences() {
+      try {
+        const val = localStorage.getItem(PREF_KEYS);
+        return val ? { ...DEFAULT_PREFERENCES, ...JSON.parse(val) } : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function savePreferences(prefs) {
+      localStorage.setItem(PREF_KEYS, JSON.stringify(prefs));
+    }
+
+    function getTodayKey() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function getDigestKey() {
+      return 'jobTrackerDigest_' + getTodayKey();
+    }
+
+    function getStoredDigest() {
+      try {
+        const val = localStorage.getItem(getDigestKey());
+        return val ? JSON.parse(val) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function generateDigest() {
+      const prefs = getPreferences();
+      if (!prefs) return null;
+      const jobs = typeof JOBS_DATA !== 'undefined' ? JOBS_DATA : [];
+      const withScores = jobs.map(j => ({ job: j, score: computeMatchScore(j, prefs), posted: j.postedDaysAgo || 0 }));
+      withScores.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return a.posted - b.posted;
+      });
+      const top10 = withScores.slice(0, 10).map(w => ({ ...w.job, _matchScore: w.score }));
+      const digest = { jobs: top10, date: getTodayKey() };
+      localStorage.setItem(getDigestKey(), JSON.stringify(digest));
+      return digest;
+    }
+
+    function getOrCreateDigest() {
+      const existing = getStoredDigest();
+      if (existing) return existing;
+      return generateDigest();
+    }
+
+    function digestToPlainText(digest) {
+      if (!digest || !digest.jobs || !digest.jobs.length) return '';
+      const lines = [
+        'Top 10 Jobs For You — 9AM Digest',
+        digest.date,
+        '',
+        ...digest.jobs.map((j, i) => {
+          return `${i + 1}. ${j.title}\n   ${j.company} | ${j.location} | ${j.experience}\n   Match: ${j._matchScore || computeMatchScore(j, getPreferences())}\n   Apply: ${j.applyUrl || ''}`;
+        }),
+        '',
+        'This digest was generated based on your preferences.'
+      ];
+      return lines.join('\n');
+    }
+
+    function getSavedIds() {
+      try {
+        const val = localStorage.getItem(SAVED_KEYS);
+        return val ? JSON.parse(val) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveJob(id) {
+      const ids = getSavedIds();
+      if (!ids.includes(id)) ids.push(id);
+      localStorage.setItem(SAVED_KEYS, JSON.stringify(ids));
+    }
+
+    function unsaveJob(id) {
+      const ids = getSavedIds().filter(i => i !== id);
+      localStorage.setItem(SAVED_KEYS, JSON.stringify(ids));
+    }
+
+    function formatPosted(days) {
+      if (days === 0) return 'Today';
+      if (days === 1) return '1 day ago';
+      return `${days} days ago`;
+    }
+
+    function computeMatchScore(job, prefs) {
+      if (!prefs) return 0;
+      let score = 0;
+      const roleKeywords = (prefs.roleKeywords || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      const userSkills = (prefs.skills || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      const preferredLocations = (prefs.preferredLocations || []).map(l => (l || '').toLowerCase());
+      const preferredMode = (prefs.preferredMode || []).map(m => (m || '').toLowerCase());
+
+      if (roleKeywords.length) {
+        const titleLower = (job.title || '').toLowerCase();
+        if (roleKeywords.some(kw => titleLower.includes(kw))) score += 25;
+      }
+      if (roleKeywords.length && job.description) {
+        const descLower = job.description.toLowerCase();
+        if (roleKeywords.some(kw => descLower.includes(kw))) score += 15;
+      }
+      if (preferredLocations.length && preferredLocations.includes((job.location || '').toLowerCase())) score += 15;
+      if (preferredMode.length && preferredMode.includes((job.mode || '').toLowerCase())) score += 10;
+      if (prefs.experienceLevel && (job.experience || '') === prefs.experienceLevel) score += 10;
+      if (userSkills.length && job.skills && job.skills.length) {
+        const jobSkills = job.skills.map(s => (s || '').toLowerCase());
+        const overlap = userSkills.some(us => jobSkills.some(js => js.includes(us) || us.includes(js)));
+        if (overlap) score += 15;
+      }
+      if ((job.postedDaysAgo || 999) <= 2) score += 5;
+      if ((job.source || '').toLowerCase() === 'linkedin') score += 5;
+
+      return Math.min(100, score);
+    }
+
+    function getMatchBadgeClass(score) {
+      if (score >= 80) return 'kn-job-card__match--high';
+      if (score >= 60) return 'kn-job-card__match--medium';
+      if (score >= 40) return 'kn-job-card__match--neutral';
+      return 'kn-job-card__match--low';
+    }
+
+    function renderJobCard(job, savedIds, isSavedPage, prefs, showMatchScore) {
+      const saved = savedIds.includes(job.id);
+      const matchScore = showMatchScore && prefs ? computeMatchScore(job, prefs) : null;
+      const matchBadge = matchScore !== null
+        ? `<span class="kn-job-card__match ${getMatchBadgeClass(matchScore)}">Match: ${matchScore}</span>`
+        : '';
+      return `
+        <div class="kn-job-card" data-id="${job.id}">
+          <div style="display:flex;flex-wrap:wrap;gap:var(--kn-space-1);align-items:center;">
+            <h3 class="kn-job-card__title" style="margin:0;flex:1;">${escapeHtml(job.title)}</h3>
+            ${matchBadge}
+          </div>
+          <p class="kn-job-card__company">${escapeHtml(job.company)}</p>
+          <p class="kn-job-card__meta">
+            <span>${escapeHtml(job.location)}</span>
+            <span>${escapeHtml(job.mode)}</span>
+            <span>${escapeHtml(job.experience)}</span>
+          </p>
+          <p class="kn-job-card__salary"><strong>Salary:</strong> ${escapeHtml(job.salaryRange || 'Not disclosed')}</p>
+          <span class="kn-job-card__badge">${escapeHtml(job.source)}</span>
+          <p class="kn-job-card__meta">${formatPosted(job.postedDaysAgo)}</p>
+          <div class="kn-job-card__status">
+            <span class="kn-status-label">Status:</span>
+            <select class="kn-status-select kn-status-select--${(getJobStatus(job.id) || 'Not Applied').toLowerCase().replace(/\s/g, '-')}" data-id="${job.id}">
+              ${STATUS_OPTIONS.map(s => `<option value="${escapeHtml(s)}"${getJobStatus(job.id) === s ? ' selected' : ''}>${escapeHtml(s)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="kn-job-card__actions">
+            <button class="kn-btn-secondary kn-job-view" data-id="${job.id}">View</button>
+            ${isSavedPage
+              ? `<button class="kn-btn-secondary kn-job-unsave" data-id="${job.id}">Remove</button>`
+              : `<button class="kn-btn-secondary kn-job-save" data-id="${job.id}">${saved ? 'Saved' : 'Save'}</button>`
+            }
+            <a href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener" class="kn-btn-primary">Apply</a>
+          </div>
+        </div>
+      `;
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    let filterState = { keyword: '', location: '', mode: '', experience: '', source: '', salary: '', status: '', sort: 'latest', showMatchesOnly: false };
+
+    function getFilterValues() {
+      const kw = document.getElementById('filter-keyword');
+      const loc = document.getElementById('filter-location');
+      const mode = document.getElementById('filter-mode');
+      const exp = document.getElementById('filter-experience');
+      const src = document.getElementById('filter-source');
+      const sort = document.getElementById('filter-sort');
+      if (kw) filterState.keyword = kw.value || '';
+      if (loc) filterState.location = loc.value || '';
+      if (mode) filterState.mode = mode.value || '';
+      if (exp) filterState.experience = exp.value || '';
+      if (src) filterState.source = src.value || '';
+      const sal = document.getElementById('filter-salary');
+      if (sal) filterState.salary = sal.value || '';
+      if (sort) filterState.sort = sort.value || 'latest';
+      const showMatches = document.getElementById('filter-show-matches');
+      if (showMatches) filterState.showMatchesOnly = showMatches.checked;
+      const statusEl = document.getElementById('filter-status');
+      if (statusEl) filterState.status = statusEl.value || '';
+      return { ...filterState };
+    }
+
+    function parseSalaryNum(str) {
+      if (!str) return 0;
+      const m = str.match(/(\d+)/);
+      return m ? parseInt(m[1], 10) : 0;
+    }
+
+    function filterAndSortJobs(jobs, filters, prefs) {
+      let result = [...jobs];
+      if (filters.keyword) {
+        const k = filters.keyword.toLowerCase();
+        result = result.filter(j =>
+          (j.title || '').toLowerCase().includes(k) || (j.company || '').toLowerCase().includes(k)
+        );
+      }
+      if (filters.location) result = result.filter(j => j.location === filters.location);
+      if (filters.mode) result = result.filter(j => j.mode === filters.mode);
+      if (filters.experience) result = result.filter(j => j.experience === filters.experience);
+      if (filters.source) result = result.filter(j => j.source === filters.source);
+      if (filters.salary) result = result.filter(j => j.salaryRange === filters.salary);
+      if (filters.status) result = result.filter(j => getJobStatus(j.id) === filters.status);
+
+      if (filters.showMatchesOnly && prefs) {
+        const minScore = prefs.minMatchScore || 40;
+        result = result.filter(j => computeMatchScore(j, prefs) >= minScore);
+      }
+
+      if (filters.sort === 'latest') result.sort((a, b) => (a.postedDaysAgo || 0) - (b.postedDaysAgo || 0));
+      else if (filters.sort === 'oldest') result.sort((a, b) => (b.postedDaysAgo || 0) - (a.postedDaysAgo || 0));
+      else if (filters.sort === 'match' && prefs) result.sort((a, b) => computeMatchScore(b, prefs) - computeMatchScore(a, prefs));
+      else if (filters.sort === 'salary') result.sort((a, b) => parseSalaryNum(b.salaryRange) - parseSalaryNum(a.salaryRange));
+      return result;
+    }
+
+    function getUniqueValues(jobs, key) {
+      const set = new Set(jobs.map(j => j[key]).filter(Boolean));
+      return [...set].sort();
+    }
+
+    function openModal(job) {
+      document.getElementById('modal-title').textContent = job.title;
+      document.getElementById('modal-company').textContent = job.company;
+      document.getElementById('modal-meta').textContent = `${job.location} · ${job.mode} · ${job.experience}`;
+      const salaryEl = document.getElementById('modal-salary');
+      salaryEl.textContent = job.salaryRange ? `Salary: ${job.salaryRange}` : '';
+      salaryEl.style.display = job.salaryRange ? '' : 'none';
+      document.getElementById('modal-description').textContent = job.description;
+      const skillsEl = document.getElementById('modal-skills');
+      skillsEl.innerHTML = job.skills.map(s => `<span class="kn-modal__skill">${escapeHtml(s)}</span>`).join('');
+      document.getElementById('job-modal').classList.add('is-open');
+      document.getElementById('job-modal').setAttribute('aria-hidden', 'false');
+    }
+
+    function closeModal() {
+      document.getElementById('job-modal').classList.remove('is-open');
+      document.getElementById('job-modal').setAttribute('aria-hidden', 'true');
+    }
+
+    function getRoute() {
+      const hash = window.location.hash.slice(1).replace(/^\/?|\/$/g, '') || '';
+      return hash || '';
+    }
+
+    function renderLanding() {
+      return `
+        <div class="kn-landing">
+          <h1 class="kn-landing__headline">Stop Missing The Right Jobs.</h1>
+          <p class="kn-landing__subtext">Precision-matched job discovery delivered daily at 9AM.</p>
+          <a href="#/settings" class="kn-btn-primary kn-landing__cta">Start Tracking</a>
+        </div>
+      `;
+    }
+
+    function renderSettings() {
+      const prefs = getPreferences() || DEFAULT_PREFERENCES;
+      const locOptions = ['Bangalore', 'Chennai', 'Mumbai', 'Hyderabad', 'Pune', 'Noida', 'Gurgaon', 'Coimbatore'];
+      const locSelected = (prefs.preferredLocations || []);
+      const modeRemote = (prefs.preferredMode || []).includes('Remote');
+      const modeHybrid = (prefs.preferredMode || []).includes('Hybrid');
+      const modeOnsite = (prefs.preferredMode || []).includes('Onsite');
+      return `
+        <div class="kn-settings">
+          <h1 class="kn-page__heading">Settings</h1>
+          <p class="kn-page__subtext kn-mb-3">Configure your job preferences.</p>
+          <div class="kn-card kn-settings__form">
+            <div class="kn-form-group">
+              <label class="kn-form-label">Role keywords</label>
+              <input type="text" id="pref-roleKeywords" class="kn-input" placeholder="e.g. SDE, React, Backend (comma-separated)" value="${escapeHtml(prefs.roleKeywords || '')}">
+            </div>
+            <div class="kn-form-group">
+              <label class="kn-form-label">Preferred locations</label>
+              <select id="pref-preferredLocations" class="kn-input kn-select" multiple size="4">
+                ${locOptions.map(l => `<option value="${escapeHtml(l)}"${locSelected.includes(l) ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('')}
+              </select>
+              <p class="kn-page__subtext" style="margin-top:var(--kn-space-1);font-size:0.8125rem;">Hold Ctrl (Cmd on Mac) to select multiple</p>
+            </div>
+            <div class="kn-form-group">
+              <label class="kn-form-label">Preferred mode</label>
+              <div class="kn-checkbox-group">
+                <label><input type="checkbox" name="pref-mode" value="Remote" ${modeRemote ? 'checked' : ''}> Remote</label>
+                <label><input type="checkbox" name="pref-mode" value="Hybrid" ${modeHybrid ? 'checked' : ''}> Hybrid</label>
+                <label><input type="checkbox" name="pref-mode" value="Onsite" ${modeOnsite ? 'checked' : ''}> Onsite</label>
+              </div>
+            </div>
+            <div class="kn-form-group">
+              <label class="kn-form-label">Experience level</label>
+              <select id="pref-experienceLevel" class="kn-input kn-select">
+                <option value="">Any</option>
+                <option value="Fresher"${(prefs.experienceLevel || '') === 'Fresher' ? ' selected' : ''}>Fresher</option>
+                <option value="0-1"${(prefs.experienceLevel || '') === '0-1' ? ' selected' : ''}>0-1</option>
+                <option value="1-3"${(prefs.experienceLevel || '') === '1-3' ? ' selected' : ''}>1-3</option>
+                <option value="3-5"${(prefs.experienceLevel || '') === '3-5' ? ' selected' : ''}>3-5</option>
+              </select>
+            </div>
+            <div class="kn-form-group">
+              <label class="kn-form-label">Skills</label>
+              <input type="text" id="pref-skills" class="kn-input" placeholder="e.g. React, Java, Python (comma-separated)" value="${escapeHtml(prefs.skills || '')}">
+            </div>
+            <div class="kn-form-group">
+              <label class="kn-form-label">Minimum match score (0–100)</label>
+              <div class="kn-slider-row">
+                <input type="range" id="pref-minMatchScore" min="0" max="100" value="${prefs.minMatchScore ?? 40}">
+                <span class="kn-slider-value" id="pref-minMatchScore-value">${prefs.minMatchScore ?? 40}</span>
+              </div>
+            </div>
+            <button type="button" class="kn-btn-primary" id="pref-save">Save Preferences</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDashboard() {
+      const jobs = typeof JOBS_DATA !== 'undefined' ? JOBS_DATA : [];
+      const prefs = getPreferences();
+      const filters = getFilterValues();
+      const sel = (key, val) => (filters[key] === val ? ' selected' : '');
+      const locations = getUniqueValues(jobs, 'location');
+      const sources = getUniqueValues(jobs, 'source');
+      const salaryRanges = getUniqueValues(jobs, 'salaryRange');
+      const savedIds = getSavedIds();
+
+      const filtered = filterAndSortJobs(jobs, filters, prefs);
+
+      const filterHtml = `
+        <div class="kn-filter-bar">
+          <input type="text" id="filter-keyword" class="kn-input kn-filter-bar__search" placeholder="Search title or company" value="${escapeHtml(filters.keyword)}">
+          <select id="filter-location" class="kn-input kn-filter-bar__select">
+            <option value="">All locations</option>
+            ${locations.map(l => `<option value="${escapeHtml(l)}"${sel('location', l)}>${escapeHtml(l)}</option>`).join('')}
+          </select>
+          <select id="filter-mode" class="kn-input kn-filter-bar__select">
+            <option value="">All modes</option>
+            <option value="Remote"${sel('mode', 'Remote')}>Remote</option>
+            <option value="Hybrid"${sel('mode', 'Hybrid')}>Hybrid</option>
+            <option value="Onsite"${sel('mode', 'Onsite')}>Onsite</option>
+          </select>
+          <select id="filter-experience" class="kn-input kn-filter-bar__select">
+            <option value="">All experience</option>
+            <option value="Fresher"${sel('experience', 'Fresher')}>Fresher</option>
+            <option value="0-1"${sel('experience', '0-1')}>0-1</option>
+            <option value="1-3"${sel('experience', '1-3')}>1-3</option>
+            <option value="3-5"${sel('experience', '3-5')}>3-5</option>
+          </select>
+          <select id="filter-source" class="kn-input kn-filter-bar__select">
+            <option value="">All sources</option>
+            ${sources.map(s => `<option value="${escapeHtml(s)}"${sel('source', s)}>${escapeHtml(s)}</option>`).join('')}
+          </select>
+          <select id="filter-salary" class="kn-input kn-filter-bar__select">
+            <option value="">All salary ranges</option>
+            ${salaryRanges.map(r => `<option value="${escapeHtml(r)}"${sel('salary', r)}>${escapeHtml(r)}</option>`).join('')}
+          </select>
+          <select id="filter-status" class="kn-input kn-filter-bar__select">
+            <option value=""${sel('status', '')}>All status</option>
+            <option value="Not Applied"${sel('status', 'Not Applied')}>Not Applied</option>
+            <option value="Applied"${sel('status', 'Applied')}>Applied</option>
+            <option value="Rejected"${sel('status', 'Rejected')}>Rejected</option>
+            <option value="Selected"${sel('status', 'Selected')}>Selected</option>
+          </select>
+          <select id="filter-sort" class="kn-input kn-filter-bar__select">
+            <option value="latest"${sel('sort', 'latest')}>Latest</option>
+            <option value="oldest"${sel('sort', 'oldest')}>Oldest</option>
+            <option value="match"${sel('sort', 'match')}>Match Score</option>
+            <option value="salary"${sel('sort', 'salary')}>Salary</option>
+          </select>
+        </div>
+        <div class="kn-toggle-row">
+          <input type="checkbox" id="filter-show-matches" ${filters.showMatchesOnly ? 'checked' : ''}>
+          <label for="filter-show-matches">Show only jobs above my threshold</label>
+        </div>
+      `;
+
+      const bannerHtml = !prefs ? `
+        <div class="kn-banner">
+          Set your preferences to activate intelligent matching.
+        </div>
+      ` : '';
+
+      const emptyHtml = filtered.length === 0 ? `
+        <div class="kn-empty kn-empty--premium">
+          <p class="kn-empty__message">No roles match your criteria.</p>
+          <p class="kn-empty__hint">Adjust filters or lower threshold.</p>
+        </div>
+      ` : filtered.map(j => renderJobCard(j, savedIds, false, prefs, true)).join('');
+
+      return `
+        <div class="kn-dashboard">
+          <h1 class="kn-page__heading">Dashboard</h1>
+          ${bannerHtml}
+          ${filterHtml}
+          <div class="kn-job-grid">${emptyHtml}</div>
+        </div>
+      `;
+    }
+
+    function renderSaved() {
+      const jobs = typeof JOBS_DATA !== 'undefined' ? JOBS_DATA : [];
+      const savedIds = getSavedIds();
+      const savedJobs = jobs.filter(j => savedIds.includes(j.id));
+
+      if (savedJobs.length === 0) {
+        return `
+          <div class="kn-page">
+            <h1 class="kn-page__heading">Saved</h1>
+            <div class="kn-empty kn-empty--premium">
+              <p class="kn-empty__message">No saved jobs yet.</p>
+              <p class="kn-empty__hint">Jobs you save will appear here.</p>
+            </div>
+          </div>
+        `;
+      }
+
+      const cardsHtml = savedJobs.map(j => renderJobCard(j, savedIds, true, null, false)).join('');
+      return `
+        <div class="kn-dashboard">
+          <h1 class="kn-page__heading">Saved</h1>
+          <div class="kn-job-grid">${cardsHtml}</div>
+        </div>
+      `;
+    }
+
+    function renderDigest() {
+      const prefs = getPreferences();
+
+      if (!prefs) {
+        return `
+          <div class="kn-page">
+            <h1 class="kn-page__heading">Digest</h1>
+            <div class="kn-empty kn-empty--premium kn-empty--blocking">
+              <p class="kn-empty__message">Set preferences to generate a personalized digest.</p>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="kn-digest">
+          <h1 class="kn-page__heading">Digest</h1>
+          <p class="kn-page__subtext kn-digest__note">Demo Mode: Daily 9AM trigger simulated manually.</p>
+          <button type="button" class="kn-btn-primary kn-digest__generate" id="digest-generate">Generate Today's 9AM Digest (Simulated)</button>
+          <div id="digest-status-updates"></div>
+          <div id="digest-content"></div>
+        </div>
+      `;
+    }
+
+    function renderDigestContent() {
+      const container = document.getElementById('digest-content');
+      const statusContainer = document.getElementById('digest-status-updates');
+      if (!container) return;
+
+      const prefs = getPreferences();
+      if (!prefs) return;
+
+      const updates = getStatusUpdates();
+      if (statusContainer) {
+        if (updates.length > 0) {
+          statusContainer.innerHTML = `
+            <div class="kn-digest-card kn-status-updates">
+              <h3 class="kn-status-updates__title">Recent Status Updates</h3>
+              <ul class="kn-status-updates__list">
+                ${updates.map(u => {
+                  const d = new Date(u.date);
+                  const dateStr = d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                  return `<li class="kn-status-updates__item">
+                    <span class="kn-status-updates__job">${escapeHtml(u.title)} — ${escapeHtml(u.company)}</span>
+                    <span class="kn-status-updates__status kn-status-badge kn-status-badge--${(u.status || '').toLowerCase().replace(/\s/g, '-')}">${escapeHtml(u.status)}</span>
+                    <span class="kn-status-updates__date">${escapeHtml(dateStr)}</span>
+                  </li>`;
+                }).join('')}
+              </ul>
+            </div>
+          `;
+        } else {
+          statusContainer.innerHTML = '';
+        }
+      }
+
+      const digest = getStoredDigest();
+
+      if (digest && digest.jobs && digest.jobs.length > 0) {
+        container.innerHTML = buildDigestHTML(digest);
+        setupDigestActionListeners();
+        return;
+      }
+
+      if (digest && digest.jobs && digest.jobs.length === 0) {
+        container.innerHTML = `
+          <div class="kn-empty kn-empty--premium">
+            <p class="kn-empty__message">No matching roles today.</p>
+            <p class="kn-empty__hint">Check again tomorrow.</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = '<p class="kn-digest__placeholder">Click the button above to generate today\'s digest.</p>';
+    }
+
+    function buildDigestHTML(digest) {
+      const dateStr = digest.date || getTodayKey();
+      const jobsHtml = (digest.jobs || []).map((j, i) => {
+        const score = j._matchScore != null ? j._matchScore : computeMatchScore(j, getPreferences());
+        return `
+          <div class="kn-digest-item">
+            <h3 class="kn-digest-item__title">${i + 1}. ${escapeHtml(j.title)}</h3>
+            <p class="kn-digest-item__meta">${escapeHtml(j.company)} · ${escapeHtml(j.location)} · ${escapeHtml(j.experience)}</p>
+            <p class="kn-digest-item__score">Match: ${score}</p>
+            <a href="${escapeHtml(j.applyUrl || '#')}" target="_blank" rel="noopener" class="kn-btn-primary kn-digest-item__apply">Apply</a>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="kn-digest-card">
+          <div class="kn-digest-card__header">
+            <h2 class="kn-digest-card__title">Top 10 Jobs For You — 9AM Digest</h2>
+            <p class="kn-digest-card__date">${dateStr}</p>
+          </div>
+          <div class="kn-digest-card__jobs">${jobsHtml}</div>
+          <div class="kn-digest-card__footer">
+            This digest was generated based on your preferences.
+          </div>
+          <div class="kn-digest-card__actions">
+            <button type="button" class="kn-btn-secondary" id="digest-copy">Copy Digest to Clipboard</button>
+            <button type="button" class="kn-btn-secondary" id="digest-email">Create Email Draft</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function setupDigestListeners() {
+      const genBtn = document.getElementById('digest-generate');
+      if (genBtn) {
+        genBtn.addEventListener('click', () => {
+          generateDigest();
+          renderDigestContent();
+        });
+      }
+    }
+
+    function setupDigestActionListeners() {
+      const copyBtn = document.getElementById('digest-copy');
+      const emailBtn = document.getElementById('digest-email');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', () => {
+          const digest = getStoredDigest();
+          const text = digestToPlainText(digest);
+          if (text && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => copyBtn.textContent = 'Copied!').catch(() => {});
+            setTimeout(() => { copyBtn.textContent = 'Copy Digest to Clipboard'; }, 2000);
+          }
+        });
+      }
+      if (emailBtn) {
+        emailBtn.addEventListener('click', () => {
+          const digest = getStoredDigest();
+          const body = encodeURIComponent(digestToPlainText(digest));
+          const subject = encodeURIComponent('My 9AM Job Digest');
+          window.location.href = `mailto:?subject=${subject}&body=${body}`;
+        });
+      }
+    }
+
+    function getFinalSubmissionText() {
+      const a = getProofArtifacts();
+      return `------------------------------------------
+Job Notification Tracker — Final Submission
+
+Lovable Project:
+${a.lovable || '(not provided)'}
+
+GitHub Repository:
+${a.github || '(not provided)'}
+
+Live Deployment:
+${a.deployed || '(not provided)'}
+
+Core Features:
+- Intelligent match scoring
+- Daily digest simulation
+- Status tracking
+- Test checklist enforced
+------------------------------------------`;
+    }
+
+    function renderProof() {
+      const artifacts = getProofArtifacts();
+      const step8Complete = allTestsPassed();
+      const steps = PROOF_STEPS.map((label, i) => {
+        const completed = i < 7 ? true : step8Complete;
+        return { label, status: completed ? 'Completed' : 'Pending' };
+      });
+      const stepsHtml = steps.map(s => `
+        <div class="kn-proof-step">
+          <span class="kn-proof-step__status kn-proof-step__status--${s.status.toLowerCase()}">${s.status}</span>
+          <span class="kn-proof-step__label">${escapeHtml(s.label)}</span>
+        </div>
+      `).join('');
+      const lovableValid = !artifacts.lovable || isValidUrl(artifacts.lovable);
+      const githubValid = !artifacts.github || isValidUrl(artifacts.github);
+      const deployedValid = !artifacts.deployed || isValidUrl(artifacts.deployed);
+      return `
+        <div class="kn-proof">
+          <h1 class="kn-page__heading">Project 1 — Job Notification Tracker</h1>
+          <section class="kn-proof-section">
+            <h2 class="kn-proof-section__title">A) Step Completion Summary</h2>
+            <div class="kn-proof-steps">
+              ${stepsHtml}
+            </div>
+          </section>
+          <section class="kn-proof-section">
+            <h2 class="kn-proof-section__title">B) Artifact Collection Inputs</h2>
+            <div class="kn-proof-artifacts">
+              <div class="kn-form-group">
+                <label class="kn-form-label">Lovable Project Link</label>
+                <input type="url" id="proof-lovable" class="kn-input ${!lovableValid ? 'kn-input--error' : ''}" placeholder="https://..." value="${escapeHtml(artifacts.lovable || '')}">
+                ${!lovableValid ? '<span class="kn-proof-error">Enter a valid URL</span>' : ''}
+              </div>
+              <div class="kn-form-group">
+                <label class="kn-form-label">GitHub Repository Link</label>
+                <input type="url" id="proof-github" class="kn-input ${!githubValid ? 'kn-input--error' : ''}" placeholder="https://github.com/..." value="${escapeHtml(artifacts.github || '')}">
+                ${!githubValid ? '<span class="kn-proof-error">Enter a valid URL</span>' : ''}
+              </div>
+              <div class="kn-form-group">
+                <label class="kn-form-label">Deployed URL (Vercel or equivalent)</label>
+                <input type="url" id="proof-deployed" class="kn-input ${!deployedValid ? 'kn-input--error' : ''}" placeholder="https://..." value="${escapeHtml(artifacts.deployed || '')}">
+                ${!deployedValid ? '<span class="kn-proof-error">Enter a valid URL</span>' : ''}
+              </div>
+            </div>
+          </section>
+          <div class="kn-proof-actions">
+            <button type="button" class="kn-btn-primary" id="proof-copy">Copy Final Submission</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderTestChecklist() {
+      const state = getTestChecklist();
+      const passed = getTestChecklistPassedCount();
+      const total = TEST_CHECKLIST_ITEMS.length;
+      const allPassed = passed === total;
+      const itemsHtml = TEST_CHECKLIST_ITEMS.map(item => {
+        const checked = !!state[item.id];
+        return `
+          <label class="kn-test-item">
+            <input type="checkbox" class="kn-test-checkbox" data-id="${escapeHtml(item.id)}" ${checked ? 'checked' : ''}>
+            <span class="kn-test-label">${escapeHtml(item.label)}</span>
+            ${item.tip ? `<span class="kn-test-tip" title="${escapeHtml(item.tip)}" aria-label="How to test">?</span>` : ''}
+          </label>
+        `;
+      }).join('');
+      return `
+        <div class="kn-test-checklist">
+          <h1 class="kn-page__heading">Built-In Test Checklist</h1>
+          <p class="kn-page__subtext kn-mb-3">Verify all features before shipping.</p>
+          <div class="kn-test-summary ${allPassed ? 'kn-test-summary--pass' : 'kn-test-summary--warn'}">
+            <span class="kn-test-summary__count">Tests Passed: ${passed} / ${total}</span>
+            ${!allPassed ? '<span class="kn-test-summary__warn">Resolve all issues before shipping.</span>' : ''}
+          </div>
+          <div class="kn-test-actions">
+            <button type="button" class="kn-btn-secondary kn-btn--sm" id="test-reset">Reset Test Status</button>
+          </div>
+          <div class="kn-test-list">
+            ${itemsHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderShip() {
+      const status = getProjectStatus();
+      const testsOk = allTestsPassed();
+      const artifactsOk = allArtifactsProvided();
+      const canShip = testsOk && artifactsOk;
+
+      if (!canShip) {
+        const reasons = [];
+        if (!testsOk) reasons.push('Complete all 10 test checklist items');
+        if (!artifactsOk) reasons.push('Provide all 3 artifact links in Proof');
+        return `
+          <div class="kn-ship-locked">
+            <h1 class="kn-page__heading">Ship</h1>
+            <div class="kn-ship-status-badge kn-ship-status-badge--${status.toLowerCase().replace(/\s/g, '-')}">${status}</div>
+            <div class="kn-ship-locked__card">
+              <p class="kn-ship-locked__message">Complete requirements to ship:</p>
+              <ul class="kn-ship-locked__list">
+                ${reasons.map(r => `<li>${r}</li>`).join('')}
+              </ul>
+              <p class="kn-ship-locked__hint">Go to <a href="#/jt/07-test">Test</a> and <a href="#/jt/proof">Proof</a>.</p>
+              <a href="#/jt/07-test" class="kn-btn-secondary">Test Checklist</a>
+              <a href="#/jt/proof" class="kn-btn-primary">Proof</a>
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <div class="kn-ship">
+          <h1 class="kn-page__heading">Ship</h1>
+          <div class="kn-ship-status-badge kn-ship-status-badge--shipped">Shipped</div>
+          <p class="kn-ship-success">Project 1 Shipped Successfully.</p>
+          <div class="kn-card kn-ship__card">
+            <p class="kn-ship__message">Your Job Notification Tracker is verified and ready for deployment.</p>
+          </div>
+        </div>
+      `;
+    }
+
+    const renderers = {
+      '': renderLanding,
+      'dashboard': renderDashboard,
+      'settings': renderSettings,
+      'saved': renderSaved,
+      'digest': renderDigest,
+      'proof': renderProof,
+      'jt/proof': renderProof,
+      'jt/07-test': renderTestChecklist,
+      'jt/08-ship': renderShip
+    };
+
+    function render() {
+      const route = getRoute();
+      if (route === 'proof') {
+        window.location.replace('#/jt/proof');
+        return;
+      }
+      const renderer = renderers[route] || renderers['dashboard'];
+      document.getElementById('app').innerHTML = renderer();
+
+      if (route === '') {
+        document.querySelectorAll('.kn-nav__link').forEach(link => {
+          link.classList.remove('kn-nav__link--active');
+        });
+      } else {
+        document.querySelectorAll('.kn-nav__link').forEach(link => {
+          link.classList.toggle('kn-nav__link--active', link.dataset.route === route);
+        });
+      }
+
+      document.getElementById('nav-links').classList.remove('is-open');
+      const toggle = document.querySelector('.kn-nav__toggle');
+      if (toggle) toggle.setAttribute('aria-expanded', 'false');
+
+      if (route === 'dashboard') setupDashboardListeners();
+      if (route === 'settings') setupSettingsListeners();
+      if (route === 'digest') {
+        renderDigestContent();
+        setupDigestListeners();
+      }
+      if (route === 'jt/07-test') setupTestChecklistListeners();
+      if (route === 'jt/proof') setupProofListeners();
+      updateShipNavState();
+    }
+
+    function setupSettingsListeners() {
+      const saveBtn = document.getElementById('pref-save');
+      if (!saveBtn) return;
+      const slider = document.getElementById('pref-minMatchScore');
+      const sliderVal = document.getElementById('pref-minMatchScore-value');
+      if (slider && sliderVal) {
+        slider.addEventListener('input', () => { sliderVal.textContent = slider.value; });
+      }
+      saveBtn.addEventListener('click', () => {
+        const roleKeywords = (document.getElementById('pref-roleKeywords') || {}).value || '';
+        const locSelect = document.getElementById('pref-preferredLocations');
+        const preferredLocations = locSelect ? [...locSelect.selectedOptions].map(o => o.value) : [];
+        const modeChecks = document.querySelectorAll('input[name="pref-mode"]:checked');
+        const preferredMode = [...modeChecks].map(c => c.value);
+        const experienceLevel = (document.getElementById('pref-experienceLevel') || {}).value || '';
+        const skills = (document.getElementById('pref-skills') || {}).value || '';
+        const minMatchScore = parseInt((document.getElementById('pref-minMatchScore') || {}).value || '40', 10);
+        savePreferences({ roleKeywords, preferredLocations, preferredMode, experienceLevel, skills, minMatchScore });
+        render();
+      });
+    }
+
+    function setupDashboardListeners() {
+      ['location', 'mode', 'experience', 'source', 'salary', 'status', 'sort'].forEach(name => {
+        const el = document.getElementById('filter-' + name);
+        if (el) el.addEventListener('change', () => render());
+      });
+      const showMatchesEl = document.getElementById('filter-show-matches');
+      if (showMatchesEl) showMatchesEl.addEventListener('change', () => render());
+      const keywordEl = document.getElementById('filter-keyword');
+      if (keywordEl) keywordEl.addEventListener('input', debounce(() => render(), 300));
+
+      document.querySelectorAll('.kn-job-view').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = parseInt(btn.dataset.id, 10);
+          const job = JOBS_DATA.find(j => j.id === id);
+          if (job) openModal(job);
+        });
+      });
+      document.querySelectorAll('.kn-job-save').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (btn.textContent === 'Saved') return;
+          saveJob(parseInt(btn.dataset.id, 10));
+          render();
+        });
+      });
+      document.querySelectorAll('.kn-job-unsave').forEach(btn => {
+        btn.addEventListener('click', () => {
+          unsaveJob(parseInt(btn.dataset.id, 10));
+          render();
+        });
+      });
+    }
+
+    function setupProofListeners() {
+      const saveArtifact = (key) => {
+        const el = document.getElementById('proof-' + key);
+        if (!el) return;
+        const val = el.value.trim();
+        setProofArtifact(key, val);
+        render();
+      };
+      ['lovable', 'github', 'deployed'].forEach(key => {
+        const el = document.getElementById('proof-' + key);
+        if (el) {
+          el.addEventListener('blur', () => saveArtifact(key));
+          el.addEventListener('change', () => saveArtifact(key));
+        }
+      });
+      const copyBtn = document.getElementById('proof-copy');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', () => {
+          ['lovable', 'github', 'deployed'].forEach(key => {
+            const el = document.getElementById('proof-' + key);
+            if (el) setProofArtifact(key, el.value.trim());
+          });
+          const text = getFinalSubmissionText();
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => {
+              copyBtn.textContent = 'Copied!';
+              showToast('Final submission copied to clipboard');
+              setTimeout(() => { copyBtn.textContent = 'Copy Final Submission'; }, 2000);
+            }).catch(() => {});
+          }
+        });
+      }
+    }
+
+    function setupTestChecklistListeners() {
+      document.querySelectorAll('.kn-test-checkbox').forEach(cb => {
+        cb.addEventListener('change', () => {
+          setTestChecklistItem(cb.dataset.id, cb.checked);
+          render();
+        });
+      });
+      const resetBtn = document.getElementById('test-reset');
+      if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+          resetTestChecklist();
+          render();
+        });
+      }
+    }
+
+    function updateShipNavState() {
+      const shipLink = document.querySelector('.kn-nav__link--ship');
+      if (shipLink) {
+        const canShip = allTestsPassed() && allArtifactsProvided();
+        shipLink.classList.toggle('kn-nav__link--locked', !canShip);
+      }
+    }
+
+    function setupModalListeners() {
+      document.getElementById('modal-close').addEventListener('click', closeModal);
+      document.getElementById('job-modal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('job-modal')) closeModal();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeModal();
+      });
+    }
+
+    function debounce(fn, ms) {
+      let t;
+      return function(...args) {
+        clearTimeout(t);
+        t = setTimeout(() => fn.apply(this, args), ms);
+      };
+    }
+
+    function init() {
+      setupModalListeners();
+      document.addEventListener('change', (e) => {
+        if (e.target && e.target.matches && e.target.matches('.kn-status-select')) {
+          const jobId = parseInt(e.target.dataset.id, 10);
+          const status = e.target.value;
+          const job = (typeof JOBS_DATA !== 'undefined' ? JOBS_DATA : []).find(j => j.id === jobId);
+          setJobStatus(jobId, status, job);
+          if (status === 'Applied' || status === 'Rejected' || status === 'Selected') {
+            showToast(`Status updated: ${status}`);
+          }
+          render();
+        }
+      });
+      window.addEventListener('hashchange', render);
+      render();
+    }
+
+    document.querySelector('.kn-nav__toggle').addEventListener('click', () => {
+      const navLinks = document.getElementById('nav-links');
+      const toggle = document.querySelector('.kn-nav__toggle');
+      navLinks.classList.toggle('is-open');
+      toggle.setAttribute('aria-expanded', navLinks.classList.contains('is-open'));
+    });
+
+    document.querySelectorAll('.kn-nav__link').forEach(link => {
+      link.addEventListener('click', () => {
+        document.getElementById('nav-links').classList.remove('is-open');
+        document.querySelector('.kn-nav__toggle').setAttribute('aria-expanded', 'false');
+      });
+    });
+
+    if (!window.location.hash) window.location.replace('#/');
+
+    init();
+  </script>
+</body>
+</html>

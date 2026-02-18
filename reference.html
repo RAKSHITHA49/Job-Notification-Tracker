@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KodNest Premium Build System</title>
+  <link rel="stylesheet" href="kodnest-design-system.css">
+</head>
+<body>
+  <div class="kn-layout">
+    <!-- TOP BAR -->
+    <header class="kn-topbar">
+      <span class="kn-topbar__project">KodNest Premium Build System</span>
+      <span class="kn-topbar__progress">Step 2 / 5</span>
+      <span class="kn-topbar__status kn-topbar__status--in-progress">In Progress</span>
+    </header>
+
+    <!-- CONTEXT HEADER -->
+    <section class="kn-header">
+      <h1 class="kn-headline">Define the core feature</h1>
+      <p class="kn-subtext">Describe what you want to build in one clear sentence.</p>
+    </section>
+
+    <!-- PRIMARY WORKSPACE + SECONDARY PANEL -->
+    <main class="kn-main">
+      <div class="kn-workspace">
+        <div class="kn-card">
+          <input type="text" class="kn-input kn-mb-2" placeholder="Enter your feature description">
+          <textarea class="kn-textarea" placeholder="Add details if needed"></textarea>
+        </div>
+      </div>
+
+      <aside class="kn-panel">
+        <div class="kn-card">
+          <p class="kn-panel__label">Step explanation</p>
+          <p class="kn-subtext" style="margin: 0;">Short guidance for this step. Calm and clear.</p>
+        </div>
+
+        <div class="kn-card">
+          <div class="kn-prompt-box">
+            <code>npm install @kodnest/core</code>
+            <div class="kn-prompt-box__actions">
+              <button class="kn-btn-primary">Copy</button>
+              <button class="kn-btn-secondary">Build in Lovable</button>
+              <button class="kn-btn-secondary">It Worked</button>
+              <button class="kn-btn-secondary">Error</button>
+              <button class="kn-btn-secondary">Add Screenshot</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- PROOF FOOTER -->
+    <footer class="kn-footer">
+      <ul class="kn-footer__checklist">
+        <li class="kn-footer__item">
+          <label class="kn-checkbox">
+            <input type="checkbox" name="proof-ui"> □ UI Built
+          </label>
+        </li>
+        <li class="kn-footer__item">
+          <label class="kn-checkbox">
+            <input type="checkbox" name="proof-logic"> □ Logic Working
+          </label>
+        </li>
+        <li class="kn-footer__item">
+          <label class="kn-checkbox">
+            <input type="checkbox" name="proof-test"> □ Test Passed
+          </label>
+        </li>
+        <li class="kn-footer__item">
+          <label class="kn-checkbox">
+            <input type="checkbox" name="proof-deploy"> □ Deployed
+          </label>
+        </li>
+      </ul>
+    </footer>
+  </div>
+</body>
+</html>
